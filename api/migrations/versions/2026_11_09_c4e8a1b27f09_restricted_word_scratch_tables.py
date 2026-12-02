@@ -54,6 +54,11 @@ def _is_nullable(table_name, column_name):
 
 
 def _repair_id_column(table_name, column_name, sequence_name, pk_name):
+    # A fresh database has no sequence here; existing databases keep theirs.
+    next_id = op.get_bind().execute(
+        sa.text(f'SELECT COALESCE(MAX({column_name}), 0) + 1 FROM {table_name}')
+    ).scalar()
+    op.execute(f'CREATE SEQUENCE IF NOT EXISTS {sequence_name} START WITH {next_id}')
     op.execute(
         f"ALTER TABLE {table_name} "
         f"ALTER COLUMN {column_name} SET DEFAULT nextval('{sequence_name}'::regclass)"
