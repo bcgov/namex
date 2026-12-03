@@ -2,7 +2,7 @@
 
 Revision ID: fc4aec45093d
 Revises: 472b3fcc1288
-Create Date: 2026-11-13 11:41:21.825996
+Create Date: 2026-11-13 11:41:21.825992
 
 """
 from alembic import op
