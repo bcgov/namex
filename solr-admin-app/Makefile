@@ -41,7 +41,7 @@ update: ## Upgrade lock
 	poetry update
 
 install: clean ## Install python virtrual environment
-	test -f .venv/bin/activate || python3.12 -m venv  $(CURRENT_ABS_DIR)/.venv ;\
+	test -f .venv/bin/activate || python3.13 -m venv  $(CURRENT_ABS_DIR)/.venv ;\
 	. .venv/bin/activate ;\
 	pipx install poetry
 	poetry install
