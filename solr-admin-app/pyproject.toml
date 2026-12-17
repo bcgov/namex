@@ -7,7 +7,7 @@ readme = "README.md"
 packages = [{include = "solr_admin"}]
 
 [tool.poetry.dependencies]
-python = "^3.12"
+python = ">=3.13,<3.14"
 structured_logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging" }
 cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", rev = "9ba15bc19f01690185a46796c5d45c333e254bf8" }
 flask-admin = "^1.6.1"

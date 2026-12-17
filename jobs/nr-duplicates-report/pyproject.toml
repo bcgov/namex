@@ -7,7 +7,7 @@ readme = "README.md"
 packages = [{include = "nr_duplicates_report"}]
 
 [tool.poetry.dependencies]
-python = ">=3.12,<3.13"
+python = ">=3.13,<3.14"
 structured_logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging" }
 cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", branch = "main" }
 pg8000 = "^1.30.0"
@@ -44,7 +44,6 @@ schedule = "^1.2.2"
 simplejson = "^3.20.1"
 six = "^1.17.0"
 sqlalchemy = "^2.0.38"
-spacy = "^3.8.4"
 urllib3 = "^2.3.0"
 werkzeug = "^3.1.3"
 

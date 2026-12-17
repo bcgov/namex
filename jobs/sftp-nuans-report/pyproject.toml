@@ -7,7 +7,7 @@ readme = "README.md"
 packages = [{include = "sftp_nuans_report"}]
 
 [tool.poetry.dependencies]
-python = ">=3.12,<3.13"
+python = ">=3.13,<3.14"
 structured_logging = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/structured-logging" }
 registry_schemas = { git = "https://github.com/bcgov/business-schemas.git", rev = "2.5.0" }
 cloud-sql-connector = { git = "https://github.com/bcgov/sbc-connect-common.git", subdirectory = "python/cloud-sql-connector", branch = "main" }
@@ -15,7 +15,6 @@ jupyter = "^1.1.1"
 simplejson = "^3.20.1"
 pandas = "^2.2.3"
 matplotlib = "^3.10.1"
-spacy = "^3.8.4"
 papermill = "^2.6.0"
 schedule = "^1.2.2"
 attrs = "^25.1.0"
