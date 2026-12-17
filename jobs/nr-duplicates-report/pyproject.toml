@@ -44,7 +44,6 @@ schedule = "^1.2.2"
 simplejson = "^3.20.1"
 six = "^1.17.0"
 sqlalchemy = "^2.0.38"
-spacy = "^3.8.4"
 urllib3 = "^2.3.0"
 werkzeug = "^3.1.3"
 
