@@ -20,7 +20,7 @@ from namex.services.payment.exceptions import PaymentServiceError, SBCPaymentErr
 from namex.services.payment.models import PaymentRequest
 from namex.services.payment.payments import cancel_payment, create_payment, get_payment, refund_payment
 from namex.utils.api_resource import clean_url_path_param, handle_exception
-from namex.utils.auth import cors_preflight, validate_roles
+from namex.utils.auth import can_access_name_request, cors_preflight, validate_roles
 
 from .api_namespace import api as payment_api
 from .utils import build_payment_request, merge_payment_request
@@ -272,6 +272,8 @@ class FindNameRequestPayments(PaymentNameRequestResource):
         """Get endpoint."""
         try:
             nr_model = RequestDAO.query.get(nr_id)
+            if not can_access_name_request(request, nr_model):
+                return make_response(jsonify(message='You do not have access to this NameRequest.'), 403)
             nr_payments = nr_model.payments.all()
 
             response_data = []
@@ -570,6 +572,8 @@ class NameRequestPayment(AbstractNameRequestResource):
         try:
             # Find the existing name request
             nr_model = RequestDAO.query.get(nr_id)
+            if not can_access_name_request(request, nr_model):
+                return make_response(jsonify(message='You do not have access to this NameRequest.'), 403)
 
             if not nr_model:
                 # Should this be a 400 or 404... hmmm
@@ -577,6 +581,8 @@ class NameRequestPayment(AbstractNameRequestResource):
 
             payment_id = int(clean_url_path_param(payment_id))
             payment = PaymentDAO.query.get(payment_id)
+            if not payment or payment.nrId != nr_model.id:
+                return make_response(jsonify(message='Payment not found'), 404)
 
             payment_response = get_payment(payment.payment_token)
             receipts = payment_response.receipts

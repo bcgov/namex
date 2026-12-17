@@ -15,7 +15,7 @@ from namex.models import Request, State
 from namex.services.name_request import NameRequestService
 from namex.services.name_request.utils import get_mapped_entity_and_action_code
 from namex.utils.api_resource import handle_exception
-from namex.utils.auth import cors_preflight, full_access_to_name_request, get_client_credentials
+from namex.utils.auth import can_access_name_request, cors_preflight, get_client_credentials
 
 from ..utils import EntityUtils
 from .api_namespace import api
@@ -75,9 +75,9 @@ class ReportResource(Resource):
     @api.param('BCREG-User-Phone', 'Applicant phone - required if email not provided', _in='header')
     def get(self, nr_id):
         try:
-            if not full_access_to_name_request(request):
-                return {'message': 'You do not have access to this NameRequest.'}, 403
             nr_model = Request.query.get(nr_id)
+            if not can_access_name_request(request, nr_model):
+                return {'message': 'You do not have access to this NameRequest.'}, 403
             if not nr_model:
                 return make_response(
                     jsonify(message=f'{nr_id} not found'), HTTPStatus.NOT_FOUND

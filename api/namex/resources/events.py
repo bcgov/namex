@@ -295,6 +295,7 @@ class Events(Resource):
                 nr_event_info['requestTypeCd'] = event_json_data['entity_type_cd']
 
     @staticmethod
+    @jwt.has_one_of_roles([User.APPROVER, User.EDITOR, User.VIEWONLY, User.SYSTEM])
     @api.expect(
         api.model(
             'EventPayload',
@@ -341,6 +342,7 @@ class Events(Resource):
 @api.route('/event/<int:event_id>', methods=['GET', 'POST', 'PATCH', 'OPTIONS'])
 class SingleEvent(Resource):
     @staticmethod
+    @jwt.has_one_of_roles([User.APPROVER, User.EDITOR, User.VIEWONLY, User.SYSTEM])
     @api.doc(
         description='Fetches a single event',
         params={'event_id': 'The unique identifier of the event'},
@@ -362,6 +364,7 @@ class SingleEvent(Resource):
             return make_response(jsonify({'message': f'Error retrieving event: {str(e)}'}), 500)
 
     @staticmethod
+    @jwt.has_one_of_roles([User.APPROVER, User.EDITOR, User.VIEWONLY, User.SYSTEM])
     @api.doc(
         description='Resend a notification for a specific event. Event must be of type "notification".',
         params={'event_id': 'The unique identifier of the event'},
@@ -405,6 +408,7 @@ class SingleEvent(Resource):
             return make_response(jsonify({'message': f'Error publishing resend notification: {str(e)}'}), 500)
 
     @staticmethod
+    @jwt.has_one_of_roles([User.APPROVER, User.EDITOR, User.VIEWONLY, User.SYSTEM])
     @api.doc(
         description="Update the resend_date field in the event's eventJson to the current Pacific time",
         params={'event_id': 'The unique identifier of the event'},
