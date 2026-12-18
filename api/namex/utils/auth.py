@@ -34,6 +34,13 @@ def set_to_none(string, none_values):
     return string
 
 
+def _contact_matches(applicant, phone, email) -> bool:
+    """Return True if the phone or email matches the applicant."""
+    phone_ok = phone and applicant.phoneNumber and phone == normalize_phone_number(applicant.phoneNumber)
+    email_ok = email and applicant.emailAddress and applicant.emailAddress.lower() == email.lower()
+    return bool(phone_ok or email_ok)
+
+
 def full_access_to_name_request(request: Request) -> bool:
     """Returns that the request contains the headers required to fully access this NR."""
     nr = request.headers.get('BCREG-NR', '')
@@ -96,9 +103,7 @@ def full_access_to_name_request(request: Request) -> bool:
             applicant.emailAddress,
         )
         return False
-    phone_ok = phone and applicant.phoneNumber and phone == normalize_phone_number(applicant.phoneNumber)
-    email_ok = email and applicant.emailAddress and applicant.emailAddress.lower() == email.lower()
-    if not (phone_ok or email_ok):
+    if not _contact_matches(applicant, phone, email):
         current_app.logger.debug('Failed contact check - NR: %s, NRL: %s', nr, nrl)
         return False
 
