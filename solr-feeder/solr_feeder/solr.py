@@ -13,9 +13,12 @@
 # limitations under the License.
 """Manages Namex solr update."""
 import os
+from urllib.parse import urlparse
 
 import requests
 from flask import current_app
+from google.auth.transport.requests import Request
+from google.oauth2 import id_token
 
 from solr_feeder.services.auth import get_search_bearer_token
 from solr_feeder.utilities.converters import convert_solr_doc
@@ -39,6 +42,14 @@ def update_core(core_name: str, json_string: str):
     }
 
     solr_api_url = current_app.config['SOLR_API_URL'].rstrip('/') + '/internal/solr/update'
+    url = urlparse(solr_api_url)
+    if url.scheme == 'https':
+        try:
+            # cloud run IAM token, keeps the keycloak token in Authorization
+            gcp_token = id_token.fetch_id_token(Request(), f'{url.scheme}://{url.netloc}')
+            headers['X-Serverless-Authorization'] = f'Bearer {gcp_token}'
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            current_app.logger.warning('Solr API id token fetch failed: %s', err)
 
     resp = requests.put(solr_api_url,
                         json=converted_request,
