@@ -6,6 +6,7 @@ from sbc_common_components.utils.enums import QueueMessageTypes
 
 from namex.constants import NameRequestPatchActions, NameRequestPaymentActions, PaymentState
 from namex.models import Payment, State, User
+from namex.models import Request as RequestDAO
 from namex.services import queue
 from namex.services.payment.client import (
     ApiAuthError,
@@ -238,7 +239,7 @@ def execute_payment(client, jwt, create_payment_request, payment_action):
 
 
 @pytest.mark.skip
-def execute_get_payment(client, nr_id, payment_id):
+def execute_get_payment(client, nr_id, payment_id, headers=None):
     """
     Get a payment associated with a specific NR.
     :param client:
@@ -254,7 +255,7 @@ def execute_get_payment(client, nr_id, payment_id):
     path = build_request_uri(request_uri, query)
     log_request_path(path)
 
-    response = client.get(path)
+    response = client.get(path, headers=headers)
 
     assert response.status_code == 200
 
@@ -268,7 +269,7 @@ def execute_get_payment(client, nr_id, payment_id):
 
 
 @pytest.mark.skip
-def execute_get_payments(client, nr_id):
+def execute_get_payments(client, nr_id, headers=None):
     """
     Get all payments associated with a specific NR.
     :param client:
@@ -283,7 +284,7 @@ def execute_get_payments(client, nr_id):
     path = build_request_uri(request_uri, query)
     log_request_path(path)
 
-    response = client.get(path)
+    response = client.get(path, headers=headers)
 
     assert response.status_code == 200
 
@@ -611,6 +612,11 @@ def test_create_payment(
 
     payment = execute_payment(client, jwt, create_payment_request, action)
     assert payment['action'] == action
+    staff_headers = create_header(jwt, [User.STAFF])
+
+    assert client.get(API_BASE_URI + str(payment['nrId'])).status_code == 403
+    assert client.get(f"{API_BASE_URI}{payment['nrId']}/payment/{payment['id']}").status_code == 403
+
     if complete_payment:
         headers = get_test_headers()
         path = API_BASE_URI + 'fees'
@@ -631,7 +637,7 @@ def test_create_payment(
         payment_model.payment_status_code = PaymentState.COMPLETED.value
         payment_model.save_to_db()
         # Get the 'completed' payment
-        completed_payment = execute_get_payment(client, nr_id, payment_id)
+        completed_payment = execute_get_payment(client, nr_id, payment_id, staff_headers)
 
         if complete_payment:
             assert len(topics) == 2
@@ -651,7 +657,7 @@ def test_create_payment(
         with patch.object(SBCPaymentClient, 'refund_payment', return_value={}):
             execute_refund_payment(client, payment)
             # Get any payments and make sure they
-            payments = execute_get_payments(client, payment['nrId'])
+            payments = execute_get_payments(client, payment['nrId'], staff_headers)
             assert payments and isinstance(payments, list) and len(payments) == 1
             assert payments[0]['statusCode'] == State.REFUND_REQUESTED
 
@@ -675,7 +681,7 @@ def test_create_payment(
             assert response.status_code == 200
 
             # Get namex payment and ensure that it is in a cancelled state
-            payments = execute_get_payments(client, payment['nrId'])
+            payments = execute_get_payments(client, payment['nrId'], staff_headers)
             assert payments and isinstance(payments, list) and len(payments) == 1
             assert payments[0]['statusCode'] == State.CANCELLED
 
@@ -686,7 +692,22 @@ def test_create_payment(
             path = build_request_uri(request_uri, query)
             log_request_path(path)
             response = client.get(path)
+            assert response.status_code == 403
+            response = client.get(path, headers=staff_headers)
             assert response.status_code == 200
+
+    nr_model = RequestDAO.query.get(payment['nrId'])
+    public_headers = {'BCREG-NR': nr_model.nrNum, 'BCREG-User-Email': nr_model.applicants[0].emailAddress}
+    assert client.get(API_BASE_URI + str(nr_model.id), headers=public_headers).status_code == 200
+    wrong_email = {**public_headers, 'BCREG-User-Email': 'someone.else@example.com'}
+    assert client.get(API_BASE_URI + str(nr_model.id), headers=wrong_email).status_code == 403
+
+    # saved last as it publishes a queue message
+    other_nr = RequestDAO()
+    other_nr.nrNum = 'NR 9999999'
+    other_nr.stateCd = State.DRAFT
+    other_nr.save_to_db()
+    assert client.get(API_BASE_URI + str(other_nr.id), headers=public_headers).status_code == 403
 
 
 def get_mock_logger(logs):

@@ -1,6 +1,6 @@
 from zoneinfo import ZoneInfo
 
-from flask import jsonify, make_response, send_file
+from flask import jsonify, make_response, request, send_file
 from flask_jwt_oidc import AuthError
 from flask_restx import Resource
 
@@ -10,7 +10,7 @@ from namex.services.payment.exceptions import PaymentServiceError, SBCPaymentErr
 from namex.services.payment.models import ReceiptRequest
 from namex.services.payment.receipts import generate_receipt, get_receipt
 from namex.utils.api_resource import handle_exception
-from namex.utils.auth import cors_preflight
+from namex.utils.auth import can_access_name_request, cors_preflight
 
 from .api_namespace import api as payment_api
 
@@ -48,7 +48,9 @@ class PaymentReceipt(Resource):
         try:
             payment = PaymentDAO.query.get(payment_id)
             # Find the existing name request
-            nr_model = RequestDAO.query.get(payment.nrId)
+            nr_model = RequestDAO.query.get(payment.nrId) if payment else None
+            if not can_access_name_request(request, nr_model):
+                return make_response(jsonify(message='You do not have access to this NameRequest.'), 403)
 
             if not nr_model:
                 # Should this be a 400 or 404... hmmm
@@ -103,7 +105,9 @@ class PaymentReceipt(Resource):
         try:
             payment = PaymentDAO.query.get(payment_id)
             # Find the existing name request
-            nr_model = RequestDAO.query.get(payment.nrId)
+            nr_model = RequestDAO.query.get(payment.nrId) if payment else None
+            if not can_access_name_request(request, nr_model):
+                return make_response(jsonify(message='You do not have access to this NameRequest.'), 403)
 
             if not nr_model:
                 # Should this be a 400 or 404... hmmm

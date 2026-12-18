@@ -1,9 +1,11 @@
 import requests
 from flask import Request, current_app
+from flask_jwt_oidc import AuthError
 from flask_jwt_oidc.jwt_manager import JwtManager
 from jose import jwt
 
 from namex.models import Request as RequestDAO
+from namex.models import User
 from namex.utils.common import normalize_phone_number
 
 
@@ -30,6 +32,13 @@ def set_to_none(string, none_values):
     if string and str(string).lower() in none_values:
         return None
     return string
+
+
+def _contact_matches(applicant, phone, email) -> bool:
+    """Return True if the phone or email matches the applicant."""
+    phone_ok = phone and applicant.phoneNumber and phone == normalize_phone_number(applicant.phoneNumber)
+    email_ok = email and applicant.emailAddress and applicant.emailAddress.lower() == email.lower()
+    return bool(phone_ok or email_ok)
 
 
 def full_access_to_name_request(request: Request) -> bool:
@@ -94,9 +103,34 @@ def full_access_to_name_request(request: Request) -> bool:
             applicant.emailAddress,
         )
         return False
+    if not _contact_matches(applicant, phone, email):
+        current_app.logger.debug('Failed contact check - NR: %s, NRL: %s', nr, nrl)
+        return False
 
     current_app.logger.debug('Success with NR: %s, NRL: %s, Email: %s, Phone: %s', nr, nrl, email, phone)
     return True
+
+
+def can_access_name_request(request: Request, name_request) -> bool:
+    """Return True if the caller can view this name request."""
+    from namex import jwt as _jwt  # pylint: disable=import-outside-toplevel
+
+    if request.headers.get('Authorization'):
+        try:
+            if _jwt.contains_role([User.APPROVER, User.EDITOR, User.VIEWONLY, User.STAFF, User.SYSTEM]):
+                return True
+        except AuthError:
+            pass
+
+    if not name_request or not full_access_to_name_request(request):
+        return False
+
+    nr = set_to_none(request.headers.get('BCREG-NR', ''), ['none', 'null', 'nan'])
+    nrl = set_to_none(request.headers.get('BCREG-NRL', ''), ['none', 'null', 'nan'])
+    if nr and not RequestDAO.validNRFormat(nr):
+        nr = 'NR ' + nr.replace(' ', '').replace('NR', '')
+    header_nr = RequestDAO.find_by_nr(nr) or RequestDAO.find_by_nr(nrl)
+    return bool(header_nr) and header_nr.id == name_request.id
 
 
 MSG_CLIENT_CREDENTIALS_REQ_FAILED = 'Client credentials request failed'

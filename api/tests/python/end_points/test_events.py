@@ -530,3 +530,22 @@ def test_event_dst_2026():
     assert after.strftime('%Y-%m-%d %H:%M %z') == (
         '2026-11-01 02:30 -0700'
     )
+
+
+def test_single_event_roles(client, jwt, app):
+    """Single event endpoints check roles."""
+    nr = create_base_nr()
+    user = User('event-auth-user', '', '', str(uuid.uuid4()), 'url', '123', 'IDIR')
+    user.save_to_db()
+    EventRecorder.record(user, Event.PATCH, nr, nr.json())
+    event = Event.query.filter_by(nrId=nr.id).first()
+    path = f'/api/v1/events/event/{event.id}'
+
+    assert client.get(path).status_code == 401
+    assert client.post(path).status_code == 401
+    assert client.patch(path).status_code == 401
+    assert client.get(path, headers=create_header(jwt, ['public_user'])).status_code == 401
+    assert client.post(f'/api/v1/events/{nr.nrNum}', json={'action': 'x'}).status_code == 401
+
+    rv = client.get(path, headers=create_header(jwt, [User.EDITOR]))
+    assert rv.status_code == 200
