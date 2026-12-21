@@ -1,5 +1,9 @@
+from urllib.parse import urlparse
+
 import requests
 from flask import current_app
+from google.auth.transport.requests import Request
+from google.oauth2 import id_token
 
 from namex.utils.auth import get_client_credentials
 
@@ -39,6 +43,19 @@ class SolrClient:
 
 
     @classmethod
+    def _headers(cls, token):
+        headers = {'Authorization': f'Bearer {token}'}
+        url = urlparse(cls._get_solr_api_url() or '')
+        if url.scheme == 'https':
+            try:
+                # cloud run IAM token, keeps the keycloak token in Authorization
+                gcp_token = id_token.fetch_id_token(Request(), f'{url.scheme}://{url.netloc}')
+                headers['X-Serverless-Authorization'] = f'Bearer {gcp_token}'
+            except Exception as err:  # noqa: BLE001
+                current_app.logger.warning('Solr API id token fetch failed: %s', err)
+        return headers
+
+    @classmethod
     def search_nrs(cls, query_value, start=0, rows=10):
         """
         Search NRs in Solr.
@@ -54,7 +71,7 @@ class SolrClient:
                 'rows': rows
             }
             token = cls._get_bearer_token()
-            headers = {'Authorization': f'Bearer {token}'}
+            headers = cls._headers(token)
             resp = requests.post(api_url, json=payload, headers=headers)
             if resp.status_code != 200:
                 raise SolrClientException(message=f'Solr search failed: {resp.text}', status_code=resp.status_code)
@@ -82,7 +99,7 @@ class SolrClient:
         resp = requests.post(
             url=f'{cls._get_solr_api_url()}/search/possible-conflict-names',
             json=request_json,
-            headers={'Authorization': f'Bearer {token}'}
+            headers=cls._headers(token)
         )
         if resp.status_code != 200:
             body = None
@@ -114,7 +131,7 @@ class SolrClient:
                 'terms': terms
             }
             token = cls._get_bearer_token()
-            headers = {'Authorization': f'Bearer {token}'}
+            headers = cls._headers(token)
             resp = requests.post(api_url, json=payload, headers=headers)
             if resp.status_code != 200:
                 raise SolrClientException(message=f'Solr synonyms search failed: {resp.text}', status_code=resp.status_code)
