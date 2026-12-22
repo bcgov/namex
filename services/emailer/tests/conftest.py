@@ -91,3 +91,14 @@ def client(app):
 def session(app):
     with app.app_context():
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_gcp_id_token(monkeypatch):
+    """Unit tests never reach the metadata server for cloud run id tokens."""
+    from google.oauth2 import id_token
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("no metadata server in tests")
+
+    monkeypatch.setattr(id_token, "fetch_id_token", _fail)

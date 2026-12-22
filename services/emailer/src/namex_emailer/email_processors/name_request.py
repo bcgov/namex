@@ -24,7 +24,7 @@ from jinja2 import Template
 from structured_logging import StructuredLogging
 
 from namex_emailer.email_processors import get_main_template, substitute_template_parts
-from namex_emailer.services.helpers import get_bearer_token, query_nr_number
+from namex_emailer.services.helpers import get_bearer_token, get_namex_id_token_header, query_nr_number
 
 logger = StructuredLogging.get_logger()
 
@@ -78,7 +78,7 @@ def _get_pdfs(nr_id: str, payment_token: str) -> list:
     # get nr payments
     nr_payments = requests.get(
         f"{current_app.config.get('NAMEX_SVC_URL')}/payments/{nr_id}",
-        headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+        headers={"Accept": "application/json", "Authorization": f"Bearer {token}", **get_namex_id_token_header()},
     )
     if nr_payments.status_code != HTTPStatus.OK:
         logger.error(f"Failed to get payment info for name request id: {nr_id}")
@@ -97,7 +97,7 @@ def _get_pdfs(nr_id: str, payment_token: str) -> list:
     receipt = requests.post(
         f"{current_app.config.get('NAMEX_SVC_URL')}/payments/{payment_id}/receipt",
         json={},
-        headers={"Accept": "application/pdf", "Authorization": f"Bearer {token}"},
+        headers={"Accept": "application/pdf", "Authorization": f"Bearer {token}", **get_namex_id_token_header()},
     )
     if receipt.status_code != HTTPStatus.OK:
         logger.error(f"Failed to get receipt pdf for name request id: {nr_id}")
