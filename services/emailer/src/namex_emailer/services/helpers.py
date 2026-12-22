@@ -1,11 +1,13 @@
 from copy import deepcopy
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import pytz
 import requests
 from cachetools import TTLCache, cached
 from flask import current_app, request
+from google.auth.transport.requests import Request
+from google.oauth2 import id_token
 from structured_logging import StructuredLogging
 
 from namex_emailer.constants.notification_options import DECISION_OPTIONS, Option
@@ -94,6 +96,25 @@ def get_headers(token: str) -> dict:
     return {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
 
 
+def get_namex_id_token_header() -> dict:
+    """Return the cloud run id token header for namex api calls, empty if it can't be fetched."""
+    url = urlparse(current_app.config.get("NAMEX_SVC_URL") or "")
+    if url.scheme != "https":
+        return {}
+    try:
+        # cloud run IAM token, keeps the keycloak token in Authorization
+        gcp_token = id_token.fetch_id_token(Request(), f"{url.scheme}://{url.netloc}")
+        return {"X-Serverless-Authorization": f"Bearer {gcp_token}"}
+    except Exception as err:  # noqa: BLE001
+        logger.warning(f"Namex API id token fetch failed: {err}")
+        return {}
+
+
+def get_namex_headers(token: str) -> dict:
+    """Return the headers for namex api requests."""
+    return {**get_headers(token), **get_namex_id_token_header()}
+
+
 @staticmethod
 def query_nr_number(identifier: str):
     """Return a JSON object with name request information."""
@@ -101,7 +122,7 @@ def query_nr_number(identifier: str):
 
     token = get_bearer_token()
 
-    nr_response = requests.get(namex_url + "/requests/" + identifier, headers=get_headers(token))
+    nr_response = requests.get(namex_url + "/requests/" + identifier, headers=get_namex_headers(token))
 
     return nr_response
 
@@ -113,7 +134,7 @@ def query_notification_event(event_id: str):
 
     token = get_bearer_token()
 
-    nr_response = requests.get(f"{namex_url}/events/event/{event_id}", headers=get_headers(token))
+    nr_response = requests.get(f"{namex_url}/events/event/{event_id}", headers=get_namex_headers(token))
 
     return nr_response
 
@@ -164,7 +185,7 @@ def update_resend_timestamp(event_id: str):
     token = get_bearer_token()
 
     try:
-        response = requests.patch(f"{namex_url}/events/event/{event_id}", headers=get_headers(token))
+        response = requests.patch(f"{namex_url}/events/event/{event_id}", headers=get_namex_headers(token))
         response.raise_for_status()
         return True
     except requests.exceptions.RequestException as e:
@@ -224,7 +245,7 @@ def _record_event(nr_num, event_json):
     token = get_bearer_token()
 
     try:
-        nr_response = requests.post(f"{namex_url}/events/{nr_num}", json=payload, headers=get_headers(token))
+        nr_response = requests.post(f"{namex_url}/events/{nr_num}", json=payload, headers=get_namex_headers(token))
         nr_response.raise_for_status()  # Raise an HTTPError for bad responses (4xx and 5xx)
         logger.debug(f"Successfully recorded notification event for {nr_num}")
         return True

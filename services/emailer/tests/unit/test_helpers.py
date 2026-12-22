@@ -688,3 +688,29 @@ class TestWriteToEvents:
 
         assert result is None
         record.assert_not_called()
+
+
+class TestNamexIdToken:
+    def test_https_adds_id_token(self, app, mocker):
+        app.config["NAMEX_SVC_URL"] = "https://namex-api-dev.example.run.app/api/v1"
+        fetch = mocker.patch.object(helpers.id_token, "fetch_id_token", return_value="gcp")
+        with app.app_context():
+            headers = helpers.get_namex_headers("kc")
+        assert headers == {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer kc",
+            "X-Serverless-Authorization": "Bearer gcp",
+        }
+        assert fetch.call_args.args[1] == "https://namex-api-dev.example.run.app"
+
+    def test_fetch_failure_keeps_keycloak_token(self, app):
+        app.config["NAMEX_SVC_URL"] = "https://namex-api-dev.example.run.app/api/v1"
+        with app.app_context():
+            assert helpers.get_namex_headers("kc") == helpers.get_headers("kc")
+
+    def test_plain_http_skips_id_token(self, app, mocker):
+        app.config["NAMEX_SVC_URL"] = "http://localhost:5000/api/v1"
+        fetch = mocker.patch.object(helpers.id_token, "fetch_id_token")
+        with app.app_context():
+            assert helpers.get_namex_id_token_header() == {}
+        fetch.assert_not_called()
