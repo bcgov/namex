@@ -8,6 +8,7 @@ from namex.utils.api_resource import handle_exception
 from namex.utils.auth import cors_preflight
 
 from .api_namespace import api as payment_api
+from .utils import resolve_payment_headers
 
 MSG_BAD_REQUEST_NO_JSON_BODY = 'No JSON data provided'
 MSG_SERVER_ERROR = 'Server Error!'
@@ -69,7 +70,8 @@ class PaymentFees(Resource):
             )  # TODO: Maybe throw an error if these don't exist, we can't really get fees without them
             date = json_input.get('date', None)
             priority = json_input.get('priority', None)
-            headers = json_input.get('headers', None)
+            headers, _ = resolve_payment_headers(request.headers, json_input)
+            headers = headers or None
 
             # Params are snake_case for this POST
             req = CalculateFeesRequest(

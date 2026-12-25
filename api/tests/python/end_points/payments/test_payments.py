@@ -797,3 +797,211 @@ def test_create_payment_maps_pay_api_rejection_to_402(pay_api_status):
 
     assert exc_info.value.status_code == 402
     assert exc_info.value.message == 'Use PAD'
+
+
+def test_resolve_payment_headers_prefers_http_over_body():
+    """HTTP Authorization and Account-Id take precedence over legacy JSON-body headers."""
+    from namex.resources.payment.utils import resolve_payment_headers
+
+    http_headers = {'Authorization': 'Bearer http-jwt', 'Account-Id': '12345'}
+    json_input = {
+        'headers': {
+            'authorization': {},
+            'Authorization': 'Bearer body-jwt',
+            'Account-Id': 99999,
+            'folioNumber': 'FOLIO-1',
+        }
+    }
+
+    pay_headers, body_headers = resolve_payment_headers(http_headers, json_input)
+
+    assert pay_headers == {
+        'Authorization': 'Bearer http-jwt',
+        'Content-Type': 'application/json',
+        'Account-Id': '12345',
+    }
+    assert body_headers['folioNumber'] == 'FOLIO-1'
+
+
+def test_resolve_payment_headers_falls_back_to_legacy_body():
+    """Legacy JSON-body headers still work when HTTP headers are absent."""
+    from namex.resources.payment.utils import resolve_payment_headers
+
+    pay_headers, body_headers = resolve_payment_headers(
+        {},
+        {'headers': {'Authorization': 'Bearer body-jwt', 'Account-Id': 42, 'folioNumber': 'F-42'}},
+    )
+
+    assert pay_headers == {
+        'Authorization': 'Bearer body-jwt',
+        'Content-Type': 'application/json',
+        'Account-Id': '42',
+    }
+    assert body_headers['folioNumber'] == 'F-42'
+
+
+def test_resolve_payment_headers_ignores_missing_or_malformed_body_headers():
+    """Missing headers or non-string authorization values do not crash or leak into outbound headers."""
+    from namex.resources.payment.utils import resolve_payment_headers
+
+    pay_headers, body_headers = resolve_payment_headers({}, {'headers': {'authorization': {}}})
+    assert pay_headers == {}
+    assert body_headers == {'authorization': {}}
+
+    pay_headers, body_headers = resolve_payment_headers({}, None)
+    assert pay_headers == {}
+    assert body_headers == {}
+
+
+def test_call_api_strips_none_account_id_and_preserves_http_auth(app):
+    """BaseClient.call_api preserves caller auth, adds Content-Type, and strips None Account-Id."""
+    mock_resp = type(
+        'Resp',
+        (),
+        {'ok': True, 'status_code': 200, 'headers': {'Content-Type': 'application/json'}, 'text': '{"id": 1}'},
+    )()
+
+    with patch('namex.services.payment.client.requests.request', return_value=mock_resp) as mock_req:
+        client_inst = SBCPaymentClient()
+        res = client_inst.create_payment(
+            {'filingInfo': {}},
+            headers={'Authorization': 'Bearer api-jwt', 'Account-Id': None},
+        )
+
+    assert res == {'id': 1}
+    sent_headers = mock_req.call_args.kwargs['headers']
+    assert sent_headers == {'Authorization': 'Bearer api-jwt', 'Content-Type': 'application/json'}
+
+
+def test_validate_roles_handles_malformed_auth_and_missing_realm_access(jwt):
+    """validate_roles safely returns False for malformed headers or tokens without realm_access."""
+    from namex.utils.auth import validate_roles
+
+    assert validate_roles(jwt, None, [User.STAFF]) is False
+    assert validate_roles(jwt, {}, [User.STAFF]) is False
+    assert validate_roles(jwt, 'NotBearer', [User.STAFF]) is False
+
+    with (
+        patch.object(jwt, '_validate_token', return_value=None),
+        patch('namex.utils.auth.jwt.get_unverified_claims', return_value={}),
+    ):
+        assert validate_roles(jwt, 'Bearer dummy-token', [User.STAFF]) is False
+
+
+@patch('namex.resources.payment.payment.create_payment')
+def test_create_payment_b2b_http_headers_without_body_headers(mock_create_payment, client, jwt, mocker):
+    """B2B callers sending HTTP Authorization + Account-Id without body headers forward auth to pay-api."""
+    mock_create_payment.return_value = PaymentInvoice(
+        id=99,
+        serviceFees=1.5,
+        paid=31.5,
+        refund=0.0,
+        total=31.5,
+        isPaymentActionRequired=False,
+        statusCode='APPROVED',
+        businessIdentifier='NR L000001',
+        lineItems=[{'filingTypeCode': 'NM620', 'priority': False, 'waiveFees': False}],
+        references=[],
+    )
+    mocker.patch.object(queue, 'publish', return_value={})
+
+    draft_nr = setup_draft_nr(client)
+    nr_id = draft_nr['id']
+
+    http_headers = create_header(jwt, ['public_user'])
+    http_headers['Content-Type'] = 'application/json'
+    http_headers['Account-Id'] = '54321'
+
+    body = {
+        'filingInfo': {
+            'filingTypes': [
+                {
+                    'filingTypeCode': 'NM620',
+                    'priority': False,
+                }
+            ]
+        }
+    }
+
+    response = client.post(f'{API_BASE_URI}{nr_id}/CREATE', data=json.dumps(body), headers=http_headers)
+
+    assert response.status_code == 201
+    payload = json.loads(response.data)
+    assert payload['statusCode'] == 'APPROVED'
+
+    _, forwarded_headers = mock_create_payment.call_args.args
+    assert forwarded_headers == {
+        'Authorization': http_headers['Authorization'],
+        'Content-Type': 'application/json',
+        'Account-Id': '54321',
+    }
+
+
+@patch('namex.resources.payment.payment.create_payment')
+def test_create_payment_http_headers_override_dummy_body_headers(mock_create_payment, client, jwt, mocker):
+    """HTTP Authorization + Account-Id override dummy body headers like {"authorization": {}}."""
+    mock_create_payment.return_value = PaymentInvoice(
+        id=100,
+        serviceFees=1.5,
+        paid=31.5,
+        refund=0.0,
+        total=31.5,
+        isPaymentActionRequired=False,
+        statusCode='APPROVED',
+        businessIdentifier='NR L000001',
+        lineItems=[{'filingTypeCode': 'NM620', 'priority': False, 'waiveFees': False}],
+        references=[],
+    )
+    mocker.patch.object(queue, 'publish', return_value={})
+
+    draft_nr = setup_draft_nr(client)
+    nr_id = draft_nr['id']
+
+    http_headers = create_header(jwt, ['public_user'])
+    http_headers['Content-Type'] = 'application/json'
+    http_headers['Account-Id'] = '54321'
+
+    body = {
+        'headers': {'authorization': {}},
+        'filingInfo': {'filingTypes': [{'filingTypeCode': 'NM620', 'priority': False}]},
+    }
+
+    response = client.post(f'{API_BASE_URI}{nr_id}/CREATE', data=json.dumps(body), headers=http_headers)
+
+    assert response.status_code == 201
+    _, forwarded_headers = mock_create_payment.call_args.args
+    assert forwarded_headers == {
+        'Authorization': http_headers['Authorization'],
+        'Content-Type': 'application/json',
+        'Account-Id': '54321',
+    }
+
+
+@patch('namex.services.payment.client.SBCPaymentClient.call_api')
+def test_payment_fees_forwards_http_headers(mock_call_api, client, jwt):
+    """POST /payments/fees forwards HTTP Authorization and Account-Id headers."""
+    mock_call_api.return_value = {
+        'filingFees': 30.0,
+        'filingType': 'Name Request fee',
+        'filingTypeCode': 'NM620',
+        'futureEffectiveFees': 0.0,
+        'priorityFees': 0.0,
+        'processingFees': 0.0,
+        'serviceFees': 1.5,
+        'tax': {},
+        'total': 31.5,
+    }
+
+    http_headers = create_header(jwt, ['public_user'])
+    http_headers['Content-Type'] = 'application/json'
+    http_headers['Account-Id'] = '54321'
+
+    body = json.dumps({'corp_type': 'NRO', 'filing_type_code': 'NM620', 'jurisdiction': 'BC'})
+    response = client.post(f'{API_BASE_URI}fees', data=body, headers=http_headers)
+
+    assert response.status_code == 200
+    assert mock_call_api.call_args.kwargs['headers'] == {
+        'Authorization': http_headers['Authorization'],
+        'Content-Type': 'application/json',
+        'Account-Id': '54321',
+    }
