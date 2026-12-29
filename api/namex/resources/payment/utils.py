@@ -160,3 +160,59 @@ def build_payment_details(nr_model):
         details.append({'label': str(name.choice) + '.', 'value': name.name})
 
     return details
+
+
+def _get_case_insensitive(mapping, target_key):
+    """Return value for target_key from mapping using case-insensitive lookup."""
+    if target_key in mapping:
+        return mapping[target_key]
+    target_lower = target_key.lower()
+    for key, value in mapping.items():
+        if isinstance(key, str) and key.lower() == target_lower:
+            return value
+    return None
+
+
+def resolve_payment_headers(request_headers, json_input=None):
+    """Build outbound SBC Pay headers from HTTP request headers with legacy JSON-body fallback.
+
+    HTTP request headers take precedence over legacy JSON-body ``headers`` so gateway-injected
+    ``Authorization`` and ``Account-Id`` headers cannot be overridden or clobbered by body fields.
+
+    Returns ``(pay_headers, body_headers)`` where ``pay_headers`` contains only sanitized string
+    headers for SBC Pay and ``body_headers`` is a shallow copy of any legacy JSON-body ``headers``
+    dict for extracting legacy staff/folio fields.
+    """
+    raw_body_headers = json_input.get('headers') if isinstance(json_input, dict) else None
+    body_headers = dict(raw_body_headers) if isinstance(raw_body_headers, dict) else {}
+
+    http_auth = request_headers.get('Authorization') if request_headers else None
+    body_auth = _get_case_insensitive(body_headers, 'Authorization')
+    auth_header = (
+        http_auth.strip()
+        if isinstance(http_auth, str) and http_auth.strip()
+        else (body_auth.strip() if isinstance(body_auth, str) and body_auth.strip() else None)
+    )
+
+    http_account_id = request_headers.get('Account-Id') if request_headers else None
+    body_account_id = _get_case_insensitive(body_headers, 'Account-Id')
+    raw_account_id = (
+        http_account_id
+        if http_account_id is not None and str(http_account_id).strip()
+        else (
+            body_account_id
+            if isinstance(body_account_id, (str, int))
+            and not isinstance(body_account_id, bool)
+            and str(body_account_id).strip()
+            else None
+        )
+    )
+
+    pay_headers = {}
+    if auth_header:
+        pay_headers['Authorization'] = auth_header
+        pay_headers['Content-Type'] = 'application/json'
+        if raw_account_id is not None:
+            pay_headers['Account-Id'] = str(raw_account_id).strip()
+
+    return pay_headers, body_headers

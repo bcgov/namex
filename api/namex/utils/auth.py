@@ -17,7 +17,7 @@ def cors_preflight(methods):
                 {
                     'Access-Control-Allow-Origin': '*',
                     'Access-Control-Allow-Methods': methods,
-                    'Access-Control-Allow-Headers': 'Authorization, Content-Type, BCREG-NR, BCREG-NRL, BCREG-User-Email, BCREG-User-Phone, App-Name, x-apikey',
+                    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Account-Id, BCREG-NR, BCREG-NRL, BCREG-User-Email, BCREG-User-Phone, App-Name, x-apikey',
                 },
             )
 
@@ -123,11 +123,15 @@ def get_client_credentials(auth_url, client_id, secret):
 
 def validate_roles(_jwt: JwtManager, authorization: str, required_roles):
     """Validate roles in authorization token."""
+    if not isinstance(authorization, str):
+        return False
     parts = authorization.split()
+    if len(parts) != 2 or parts[0].lower() != 'bearer':
+        return False
     token = parts[1]
     _jwt._validate_token(token)
     unverified_claims = jwt.get_unverified_claims(token)
-    roles_in_token = unverified_claims['realm_access']['roles']
+    roles_in_token = unverified_claims.get('realm_access', {}).get('roles', [])
     if all(elem in roles_in_token for elem in required_roles):
         return True
     return False

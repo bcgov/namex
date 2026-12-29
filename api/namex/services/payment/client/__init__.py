@@ -212,7 +212,7 @@ class BaseClient:
         try:
             if method not in HttpVerbs:
                 raise ApiClientError(message=MSG_INVALID_HTTP_VERB, body=data, status_code=400)
-            if not headers or 'Authorization' not in headers:
+            if not headers or not headers.get('Authorization'):
                 PAYMENT_SVC_AUTH_URL = current_app.config.get('PAYMENT_SVC_AUTH_URL')
                 PAYMENT_SVC_AUTH_CLIENT_ID = current_app.config.get('PAYMENT_SVC_AUTH_CLIENT_ID')
                 PAYMENT_SVC_CLIENT_SECRET = current_app.config.get('PAYMENT_SVC_CLIENT_SECRET')
@@ -222,9 +222,15 @@ class BaseClient:
                 if not authenticated:
                     raise ApiAuthError(message=MSG_CLIENT_CREDENTIALS_REQ_FAILED)
                 headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+            else:
+                headers = dict(headers)
+                headers.setdefault('Content-Type', 'application/json')
 
-            if not isinstance(headers.get('Account-Id', ''), str):
-                headers['Account-Id'] = str(headers['Account-Id'])
+            if 'Account-Id' in headers:
+                if headers['Account-Id'] is None:
+                    headers.pop('Account-Id')
+                elif not isinstance(headers['Account-Id'], str):
+                    headers['Account-Id'] = str(headers['Account-Id'])
 
             url = self.build_url(url)
             if data:
