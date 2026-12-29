@@ -23,7 +23,7 @@ from namex.utils.api_resource import clean_url_path_param, handle_exception
 from namex.utils.auth import can_access_name_request, cors_preflight, validate_roles
 
 from .api_namespace import api as payment_api
-from .utils import build_payment_request, merge_payment_request
+from .utils import build_payment_request, merge_payment_request, resolve_payment_headers
 
 MSG_BAD_REQUEST_NO_JSON_BODY = 'No JSON data provided'
 MSG_SERVER_ERROR = 'Server Error!'
@@ -396,6 +396,7 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
         :param payment_action:
         :return:
         """
+        req = None
         try:
             # Find the existing name request
             nr_model = RequestDAO.query.get(nr_id)
@@ -431,8 +432,11 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
             if not valid_nr_state:
                 return make_response(jsonify(message=f'Invalid NR state [{payment_action}]'), 400)
 
-            json_input = request.get_json()
-            headers = json_input.get('headers')
+            json_input = request.get_json(silent=True)
+            if isinstance(json_input, str):
+                json_input = json.loads(json_input)
+
+            headers, body_headers = resolve_payment_headers(request.headers, json_input)
             auth_header = headers.get('Authorization')
             is_new_nr = False
             is_staff = self._is_staff(auth_header)
@@ -465,8 +469,6 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
                 payment_request = build_payment_request(nr_model)
             elif isinstance(json_input, dict):
                 payment_request = merge_payment_request(nr_model, json_input)
-            elif isinstance(json_input, str):
-                payment_request = merge_payment_request(nr_model, json.loads(json_input))
 
             # Grab the info we need off the request
             payment_info = payment_request.get('paymentInfo', {})
@@ -475,26 +477,21 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
             details = payment_request.get('details')
 
             account_info = {}
-            if folio_number := headers.pop('folioNumber', None):
+            if folio_number := body_headers.pop('folioNumber', None):
                 filing_info['folioNumber'] = folio_number
 
             if is_staff:
-                if routing_slip_number := headers.get('routingSlipNumber'):
+                if routing_slip_number := body_headers.get('routingSlipNumber'):
                     account_info['routingSlip'] = routing_slip_number
-                    del headers['routingSlipNumber']
 
-                if bcol_account_number := headers.get('bcolAccountNumber'):
+                if bcol_account_number := body_headers.get('bcolAccountNumber'):
                     account_info['bcolAccountNumber'] = bcol_account_number
-                    del headers['bcolAccountNumber']
 
-                if dat_number := headers.get('datNumber'):
+                if dat_number := body_headers.get('datNumber'):
                     account_info['datNumber'] = dat_number
-                    del headers['datNumber']
 
-                waive_fees = headers.get('waiveFees', False)
+                waive_fees = body_headers.get('waiveFees', False)
                 filing_info.get('filingTypes')[0]['waiveFees'] = waive_fees
-                if 'waiveFees' in headers:
-                    del headers['waiveFees']
 
                 # This is to support staff-payment-enabled switch to false in Launch Darkly
                 if not account_info and not waive_fees:
@@ -522,7 +519,7 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
             # after a new NR saved
             # if logged in user is a staff, affiliate the new NR with the business_account_id
             if is_new_nr and is_staff:
-                business_account_id = json_input.get('businessAccountId')
+                business_account_id = json_input.get('businessAccountId') if isinstance(json_input, dict) else None
                 if business_account_id:
                     current_app.logger.debug(
                         f'Affiliating to business account ID: {business_account_id} with {nr_model.nrNum}'
@@ -533,10 +530,12 @@ class CreateNameRequestPayment(AbstractNameRequestResource):
 
             return payment_response_result
 
+        except AuthError:
+            raise
         except PaymentServiceError as err:
             return handle_exception(err, err.message, 500)
         except SBCPaymentException as err:
-            response = req.as_dict()
+            response = req.as_dict() if req else {}
             response['errors'] = [err.message]
             return make_response(jsonify(response), err.status_code)
         except SBCPaymentError as err:
